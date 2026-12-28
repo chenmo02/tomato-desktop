@@ -4,7 +4,7 @@
 
 **只收纳你选中的桌面图标，其余照旧留在桌面。** 番茄桌面是一个运行于 Windows 的桌面收纳工具：把快捷方式、文件或文件夹「喂给番茄」，之后从任务栏上的同一个入口按分类打开；需要时，一键把项目移回桌面。
 
-![版本](https://img.shields.io/badge/version-1.5.3-blue) ![平台](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-0078D6?logo=windows) ![框架](https://img.shields.io/badge/.NET-10-512BD4?logo=dotnet) ![许可证](https://img.shields.io/badge/license-not%20specified-lightgrey)
+![版本](https://img.shields.io/badge/version-1.5.4-blue) ![平台](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-0078D6?logo=windows) ![框架](https://img.shields.io/badge/.NET-10-512BD4?logo=dotnet) ![许可证](https://img.shields.io/badge/license-not%20specified-lightgrey)
 
 [Releases](https://github.com/chenmo02/tomato-desktop/releases) · [使用说明](docs/使用说明.md) · [架构与数据](docs/架构与数据.md) · [开发与构建](docs/开发与构建.md) · [打包与发布](docs/打包与发布.md) · [反馈问题](https://github.com/chenmo02/tomato-desktop/issues)
 
@@ -142,7 +142,7 @@ native/
 
 ## 项目状态与已知限制
 
-- 当前源码版本 **1.5.3**，基于 WPF / .NET 10（`net10.0-windows`），面向 Windows 10 / 11 x64。
+- 当前源码版本 **1.5.4**，基于 WPF / .NET 10（`net10.0-windows`），面向 Windows 10 / 11 x64。
 - **在线更新已启用**：`OnlineUpdater.Repository` 指向 `chenmo02/tomato-desktop`，启动后台检查与「更多 → 检查在线更新」均可用；检查与下载需能访问 GitHub。发布资产必须为 `TomatoDesktop-Setup.exe`，且 GitHub 返回的 `digest`（`sha256:…`）与 `size` 有效，下载地址须落在该仓库的 `/releases/download/` 路径下，否则检查会拒绝更新而不下载。
 - 公共桌面快捷方式与被占用文件受 Windows 权限限制，失败时保留原项目并提示；符号链接、目录联接及未落地的云占位内容暂不按普通文件夹收纳。
 - 图标清晰度受原应用资源限制；跨屏 DPI 切换已由 `--dpi-self-test` 覆盖（窗口圆角区域、内容层与壁纸对齐会随 DPI 重算），但不同显示器缩放组合仍未逐一实机验收。

@@ -25,7 +25,7 @@ public partial class MainWindow
     private bool _catalogLoading;
     private bool _catalogVisible;
     private string _catalogCollectedKey="";
-    private DispatcherTimer? _catalogIconTimer;
+    private bool _catalogIconsQueued;
     // 已收纳集合的指纹：只有 OriginalPath 集合变化时才重建候选卡片，
     // 保证「移回桌面 / 撤销」后再次打开页面时对应应用能重新出现。
     private string CurrentCollectedKey()=>string.Join("\u0001",Store.State.Items.Select(i=>i.OriginalPath).OrderBy(p=>p,StringComparer.OrdinalIgnoreCase));
@@ -45,7 +45,6 @@ public partial class MainWindow
     internal void ShowIconsView()
     {
         _catalogVisible=false;_settingsVisible=false;
-        _catalogIconTimer?.Stop();
         CatalogSurface.Visibility=Visibility.Collapsed;
         SettingsSurface.Visibility=Visibility.Collapsed;
         ContentToolbar.Visibility=Visibility.Visible;
@@ -104,13 +103,13 @@ public partial class MainWindow
     // 面板收起时只卸载视觉树；_catalogEntries 是纯文本条目，保留它可在恢复时瞬间重建。
     internal void ReleaseCatalogVisuals()
     {
-        _catalogIconTimer?.Stop();
         _catalogCards.Clear();CatalogGroups.Children.Clear();
         _catalogLoaded=false;
     }
     internal void RestoreCatalogVisuals()
     {
-        if(_resourcesSuspended||!_catalogVisible||_catalogLoaded)return;
+        if(_resourcesSuspended||!_catalogVisible)return;
+        if(_catalogLoaded&&_catalogCollectedKey==CurrentCollectedKey()){QueueVisibleIcons();return;}
         if(_catalogEntries is null){StartCatalogLoad();return;}
         BuildCatalog();_catalogLoaded=true;
         ApplyCatalogFilter();
@@ -233,16 +232,17 @@ public partial class MainWindow
     private void OnCatalogSizeChanged(object sender,SizeChangedEventArgs e)=>QueueVisibleIcons();
     private void QueueVisibleIcons()
     {
-        if(_catalogIconTimer is null)
+        // 同一轮布局只检查一次视口，连续滚动时也不必等滚动停止才显示缓存图标。
+        if(_catalogIconsQueued||!_catalogVisible||_resourcesSuspended)return;
+        _catalogIconsQueued=true;
+        Dispatcher.BeginInvoke(DispatcherPriority.Loaded,new Action(()=>
         {
-            _catalogIconTimer=new DispatcherTimer(DispatcherPriority.Background){Interval=TimeSpan.FromMilliseconds(120)};
-            _catalogIconTimer.Tick+=(_,_)=>{_catalogIconTimer.Stop();LoadVisibleIcons();};
-        }
-        _catalogIconTimer.Stop();_catalogIconTimer.Start();
+            _catalogIconsQueued=false;
+            if(_catalogVisible&&!_resourcesSuspended)LoadVisibleIcons();
+        }));
     }
     private void LoadVisibleIcons()
     {
-        if(!_catalogVisible)return;
         double height=CatalogScroll.ViewportHeight;
         if(height<=0)return;
         foreach(var card in _catalogCards)

@@ -74,6 +74,19 @@ internal static class NativeVerification
             lines.Add("launch-wait-ms="+(waited*200));
             lines.Add("launched="+File.Exists(marker)+" panel-state="+window.WindowState);
             if(!File.Exists(marker))throw new Exception("点击图标后未启动受控程序。");
+            File.Move(marker,Path.Combine(root,"click-verified.txt"),true);
+            var other=Path.Combine(desktop,"筛选排除项.txt");
+            File.WriteAllText(other,"test");
+            App.Store.Collect(other,"office");
+            App.Store.MoveItemToIndex(entry.Id,1);
+            window.Render();
+            window.IconSearch.Text="点击验证快捷方式";
+            if(window.VisibleCount!=1)throw new Exception("未能筛选出受控程序。");
+            var key=new KeyEventArgs(Keyboard.PrimaryDevice,PresentationSource.FromVisual(window)!,Environment.TickCount,Key.Enter){RoutedEvent=Keyboard.KeyDownEvent};
+            window.IconSearch.RaiseEvent(key);
+            for(int i=0;i<100&&!File.Exists(marker);i++)await Task.Delay(200);
+            if(!File.Exists(marker))throw new Exception("回车没有启动筛选后的首项。");
+            window.IconSearch.Clear();
             // 「全部移除」：按钮可用，并走与点击按钮相同的数据路径（confirm:false 跳过确认框）。
             var entries=window.Icons.Items.Cast<MainWindow.IconEntry>().ToList();
             lines.Add("remove-enabled="+window.RemoveAllButton.IsEnabled+" count="+entries.Count);
@@ -421,6 +434,10 @@ internal static class NativeVerification
                 }
             }
             LocateIcon(window.Icons);
+            var previousItems=window.Icons.ItemsSource;
+            window.Render();
+            if(!ReferenceEquals(previousItems,window.Icons.ItemsSource))throw new Exception("内容未变化时重复重建了收纳图标。");
+            checks.Add("Unchanged icon lists survive a panel refresh");
             if(sampleIcon?.Source is BitmapSource iconSource&&!ReferenceEquals(iconSource,ShellIntegration.AppIcon))
             {
                 var iconDpi=VisualTreeHelper.GetDpi(sampleIcon);
@@ -596,6 +613,7 @@ internal static class NativeVerification
                 throw new Exception($"输入框聚焦底线仍是红色：#{fieldFocus.A:X2}{fieldFocus.R:X2}{fieldFocus.G:X2}{fieldFocus.B:X2}");
             checks.Add("Icon tiles have no background fill; the input focus line is neutral instead of error-red");
             if(window.SkinCornerRadius<1||window.SkinCornerRadius>6||!window.SkinBackdropVisible)throw new Exception("玻璃皮肤圆角或背景层未生效。");
+            if(window.Surface.Effect is not null)throw new Exception("玻璃模式不能在整个交互区域应用位图特效。");
             // HWND 必须按同一半径裁成圆角，否则 DWM 背板会在四角留下直角色块。
             if(BackdropService.RegionRadius<1||BackdropService.RegionRadius>6)
                 throw new Exception("窗口区域未随玻璃圆角裁剪，四角会露出背板色块："+BackdropService.RegionRadius);

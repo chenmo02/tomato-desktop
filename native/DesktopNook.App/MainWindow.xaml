@@ -98,7 +98,10 @@
           <TextBlock Text="{Binding Name}" FontSize="12" Foreground="{DynamicResource WinText}" TextAlignment="Center" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" MaxHeight="32" HorizontalAlignment="Center"/>
          </StackPanel>
         </Button>
-       </DataTemplate></ItemsControl.ItemTemplate></ItemsControl></ScrollViewer>
+       </DataTemplate></ItemsControl.ItemTemplate>
+       <ItemsControl.ItemContainerStyle><Style TargetType="ContentPresenter">
+        <Setter Property="Visibility" Value="{Binding Display}"/>
+       </Style></ItemsControl.ItemContainerStyle></ItemsControl></ScrollViewer>
        <StackPanel x:Name="EmptyState" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed"><TextBlock x:Name="EmptyText" Text="把桌面图标，喂给番茄" FontSize="13" Foreground="{DynamicResource WinTextSecondary}" HorizontalAlignment="Center" Margin="0,0,0,6"/><TextBlock Text="把桌面图标拖来喂番茄" FontSize="12" Foreground="{DynamicResource WinTextSecondary}" HorizontalAlignment="Center"/><Button Content="喂给番茄" FontSize="12" Click="OnCollect" Margin="0,18,0,0" Foreground="{DynamicResource WinAccent}" Background="{DynamicResource WinCardFill}"/></StackPanel>
       </Grid>
       <!-- 「全部图标」页面：从开始菜单 / 系统应用 / 桌面快捷方式挑进番茄桌面 -->

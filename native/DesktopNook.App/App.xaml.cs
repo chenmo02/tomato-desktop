@@ -79,6 +79,8 @@ public partial class App : Application
             // 「Acrylic 声明失败 → 自绘不透明渐变层盖住背板」这条路径。
             if(IsSandbox&&e.Args.Contains("--backdrop-self-test"))
                 Options.WriteSettings(Options.ReadSettings() with{Skin=SkinService.Glass});
+            // 创建首个窗口前切换渲染模式，避免最小化后仍保留 WPF 硬件渲染设备及驱动资源。
+            System.Windows.Media.RenderOptions.ProcessRenderMode=System.Windows.Interop.RenderMode.SoftwareOnly;
             var window = new MainWindow(); MainWindow = window;
             window.KeepOpenForVerification=IsSandbox&&e.Args.Contains("--keep-open-verification");
             if(e.Args.Contains("--autostart")){window.ShowActivated=false;window.WindowState=WindowState.Minimized;}

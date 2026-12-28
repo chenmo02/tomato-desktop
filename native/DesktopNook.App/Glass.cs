@@ -5,7 +5,6 @@ using System.Text;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
-using System.Windows.Media.Effects;
 using System.Windows.Media.Imaging;
 using Microsoft.Win32;
 
@@ -268,9 +267,6 @@ public partial class MainWindow
         StatusBar.CornerRadius=new CornerRadius(0,0,radius,radius);
         InfoBar.CornerRadius=new CornerRadius(glass?16:6);
         SkinBackdrop.Visibility=glass?Visibility.Visible:Visibility.Collapsed;
-        Surface.Effect=glass
-            ?new DropShadowEffect{BlurRadius=30,ShadowDepth=5,Opacity=.26,Color=Color.FromRgb(0x3A,0x3A,0x72),RenderingBias=RenderingBias.Performance}
-            :null;
         if(glass){if(rebuildBackdrop){RebuildSkinBackdrop();RefreshGlassWallpaper();}}
         else
         {

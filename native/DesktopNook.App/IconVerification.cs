@@ -34,6 +34,10 @@ internal static class IconVerification
             if(firstPath is not null)
             {
                 var icon=new ShellIcon{IconPath=firstPath,Width=28,Height=28,LayoutTransform=new System.Windows.Media.ScaleTransform(1.12,1.12)};
+                var flashed=false;
+                var source=System.ComponentModel.DependencyPropertyDescriptor.FromProperty(System.Windows.Controls.Image.SourceProperty,typeof(ShellIcon));
+                EventHandler track=(_,_)=>flashed|=ReferenceEquals(icon.Source,ShellIntegration.AppIcon);
+                source.AddValueChanged(icon,track);
                 var window=new Window{Content=icon,Width=180,Height=180,Left=-32000,Top=-32000,WindowStartupLocation=WindowStartupLocation.Manual,ShowActivated=false,ShowInTaskbar=false,SizeToContent=SizeToContent.WidthAndHeight};
                 window.Show();
                 foreach(double scale in new[]{1.12,2.24,3.36})
@@ -48,6 +52,8 @@ internal static class IconVerification
                     results.Add(new{controlScale=scale,dpi=dpi.DpiScaleX,required,actual=rendered.PixelWidth});
                 }
                 window.Hide();
+                source.RemoveValueChanged(icon,track);
+                if(flashed)throw new Exception("异步加载时闪现了番茄占位图标。");
             }
             File.WriteAllText(Path.Combine(output,"icons.json"),JsonSerializer.Serialize(new{passed=true,scales=new[]{100,125,150,200,300},results},new JsonSerializerOptions{WriteIndented=true}));return 0;
         }

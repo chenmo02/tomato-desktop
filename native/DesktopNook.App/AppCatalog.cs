@@ -309,7 +309,7 @@ internal static class CatalogVerification
             restored=ContainsSource(source)?1:0;
         }
         lines.Add($"collected-hidden={hidden} restored-after-removal={restored}");
-        ok=cards.Count>0&&openMs<500&&requested<cards.Count&&visible>0&&hidden==1&&restored==1;
+        ok=cards.Count>0&&openMs<500&&requested>0&&requested<cards.Count&&visible>0&&hidden==1&&restored==1;
         }
         catch(Exception ex){lines.Add("error="+ex);}
         File.WriteAllLines(reportPath,lines);

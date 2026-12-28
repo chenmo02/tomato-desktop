@@ -20,7 +20,6 @@ internal static class ShellIntegration
     [DllImport("shell32.dll",CharSet=CharSet.Unicode)] private static extern int SHParseDisplayName(string name,IntPtr bind,out IntPtr pidl,uint attributes,out uint found);
     [DllImport("shell32.dll")] private static extern IntPtr ILCombine(IntPtr parent,IntPtr child);
     [DllImport("shell32.dll")] private static extern int SHGetNameFromIDList(IntPtr pidl,uint name,out IntPtr text);
-    [DllImport("shell32.dll")] private static extern void SHChangeNotify(uint events,uint flags,IntPtr item,IntPtr second);
     [DllImport("user32.dll")] private static extern bool DestroyIcon(IntPtr icon);
     [DllImport("user32.dll")] private static extern bool GetCursorPos(out PointNative point);
     [DllImport("user32.dll")] private static extern IntPtr WindowFromPoint(PointNative point);
@@ -93,22 +92,23 @@ internal static class ShellIntegration
         catch{Icons.Add(job.Key,AppIcon);}
         finally{Loading.TryRemove(job.Key,out _);IconReady?.Invoke(job.Key);}
     }
-    public static ImageSource IconFor(string path,bool recycle=false,int pixels=96)
+    // null 表示仍在异步提取；只有提取失败时才会缓存并返回 AppIcon。
+    public static ImageSource? IconFor(string path,bool recycle=false,int pixels=96)
     {
         pixels=Math.Clamp(pixels,16,1024);
         string resolved=recycle?"::"+WindowsRecycleBin.RecycleId:path;
         string key=IconKey(resolved,false,pixels,false);
         if(Icons.TryGet(key,out var cached))return cached;
         if(Loading.TryAdd(key,true))IconJobs.Enqueue(new IconJob(resolved,key,pixels,false));
-        return AppIcon;
+        return null;
     }
-    public static ImageSource IconForFast(string path,int pixels=96)
+    public static ImageSource? IconForFast(string path,int pixels=96)
     {
         pixels=Math.Clamp(pixels,16,1024);
         string key=IconKey(path,false,pixels,true);
         if(Icons.TryGet(key,out var cached))return cached;
         if(Loading.TryAdd(key,true))IconJobs.Enqueue(new IconJob(path,key,pixels,true));
-        return AppIcon;
+        return null;
     }
 
     internal readonly record struct ResourceSnapshot(int CacheCount,long CacheBytes,long CacheBudget,int ActiveWorkers,int PendingJobs,int LoadingCount,long ProcessedJobs);
@@ -149,7 +149,7 @@ internal static class ShellIntegration
     }
     public static void RefreshDesktop()
     {
-        SHChangeNotify(0x08000000,0x1000,IntPtr.Zero,IntPtr.Zero);
+        // 桌面内容变化不涉及文件关联，只刷新桌面视图。
         EnumWindows((window,_)=>{
             var view = FindWindowEx(window,IntPtr.Zero,"SHELLDLL_DefView",null);
             if(view!=IntPtr.Zero) SendMessageTimeout(view,0x111,(IntPtr)0x7103,IntPtr.Zero,2,1000,out _);

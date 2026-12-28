@@ -55,6 +55,7 @@ internal static class SizingVerification
             finally{Registry.CurrentUser.DeleteSubKeyTree(key,false);}
             for(int n=1;n<=12;n++){var file=Path.Combine(App.Store.DesktopRoots[0],$"示例应用 {n}.url");File.WriteAllText(file,"[InternetShortcut]\r\nURL=https://example.invalid/\r\n");App.Store.Collect(file,"office");}window.Render();await Layout();
             double originalIconWidth=IconWidth();
+            Check(Math.Abs(originalIconWidth-44)<.25,"首次布局为异步图标保留完整宽度");
             foreach(var scale in WindowSizePreference.Presets)
             {
                 window.SelectWindowSize(scale);await Layout();
@@ -172,15 +173,37 @@ internal static class SizingVerification
             if(window.Tray is null||!window.Tray.Visible)throw new Exception("通知区图标未创建。");
             Check(window.Tray.MenuLabels.Contains("退出并结束进程"),"托盘右键菜单提供退出入口");
             var widthBefore=window.Width;var heightBefore=window.Height;
+            var firstTile=window.IconButton(ids[0]);
+            window.IconSearch.Text="示例应用 12";await Layout();
+            Check(window.VisibleCount==1&&window.IconButton(ids[11]).IsVisible,"搜索只显示匹配项");
+            window.IconSearch.Clear();await Layout();
+            Check(ReferenceEquals(firstTile,window.IconButton(ids[0])),"清空搜索后复用原有图标");
+            window.SelectCategory("dev");await Layout();
+            Check(window.VisibleCount==0&&!firstTile.IsVisible,"空分类隐藏其它分类的图标");
+            window.SelectCategory("office");await Layout();
+            Check(ReferenceEquals(firstTile,window.IconButton(ids[0])),"切回分类时复用图标");
             window.KeepOpenForVerification=false;
             window.HideToTray();
             Check(!window.IsVisible&&window.Tray?.IsBackground==true,"点 × 后窗口隐藏且托盘显示后台状态");
+            Check(window.IdleReclaimPending,"托盘隐藏后安排延迟回收");
             window.Render();await Layout();
-            Check(window.ResourcesSuspended&&window.Icons.ItemsSource is null,"托盘后台刷新不会重建收纳图标");
+            Check(window.ResourcesSuspended&&ReferenceEquals(firstTile,window.IconButton(ids[0])),"托盘后台刷新不会重建收纳图标");
             window.ShowPanel();await Layout();
             Check(window.IsVisible&&window.Tray?.IsBackground==false,"托盘唤起恢复窗口");
-            Check(window.VisibleCount==ids.Count&&window.IconPositions().Count==ids.Count,"托盘唤起重新构建当前分类的图标");
+            Check(!window.IdleReclaimPending,"快速唤起取消后台回收");
+            Check(window.VisibleCount==ids.Count&&window.IconPositions().Count==ids.Count&&ReferenceEquals(firstTile,window.IconButton(ids[0])),"托盘唤起复用未改变的图标控件");
             Check(Math.Abs(window.Width-widthBefore)<.01&&Math.Abs(window.Height-heightBefore)<.01,"托盘后台往返不改变窗口尺寸");
+            window.HideToTray();
+            App.Store.RenameItem(ids[0],"后台更新");
+            window.Render();
+            window.ShowPanel();await Layout();
+            Check(window.Icons.Items.Cast<MainWindow.IconEntry>().First().Name=="后台更新","唤起时同步后台变更");
+            window.IconSearch.Text="后台更新";await Layout();
+            Check(window.RemoveVisible(false)==1&&App.Store.State.Items.Count==ids.Count-1&&!App.Store.State.Items.Any(i=>i.Id==ids[0]),"搜索后全部移除只处理匹配项");
+            window.WindowState=WindowState.Minimized;await Layout();
+            Check(window.IdleReclaimPending,"最小化后安排延迟回收");
+            window.ShowPanel();await Layout();
+            Check(!window.IdleReclaimPending,"从最小化恢复后取消回收");
         }
         catch(Exception ex){failure=ex.ToString();}
         finally{File.WriteAllText(Path.Combine(root,"sizing-verification.json"),JsonSerializer.Serialize(new{passed=checks.Count,success=failure=="",failure,checks},new JsonSerializerOptions{WriteIndented=true}));Application.Current.Shutdown(failure==""?0:1);}

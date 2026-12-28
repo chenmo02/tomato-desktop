@@ -91,11 +91,12 @@ public partial class MainWindow : Window
     public bool KeepOpenForVerification { get; set; }
     public NookStore Store => App.Store;
     public string? ActiveCategory => _activeCategory;
-    public int VisibleCount => Icons.Items.Count;
+    private IEnumerable<IconEntry> VisibleIcons=>Icons.Items.Cast<IconEntry>().Where(entry=>entry.Display==Visibility.Visible);
+    public int VisibleCount => VisibleIcons.Count();
     internal ContextMenu? LastMenu { get; private set; }
     internal Button IconButton(string id) => FindVisualChildren<Button>(Icons).Single(b => b.Tag is NookItem item && item.Id == id);
     internal Point DropPoint => DropSurface.PointToScreen(new Point(DropSurface.ActualWidth/2,DropSurface.ActualHeight/2));
-    internal List<Point> IconPositions() => FindVisualChildren<Button>(Icons).Select(b=>b.TranslatePoint(new Point(0,0),this)).ToList();
+    internal List<Point> IconPositions() => FindVisualChildren<Button>(Icons).Where(b=>b.IsVisible).Select(b=>b.TranslatePoint(new Point(0,0),this)).ToList();
     public MainWindow()
     {
         // 先把可能被 WPF 冻结的色板换成可写实例，再解析 XAML 的 StaticResource。
@@ -127,6 +128,7 @@ public partial class MainWindow : Window
         DpiChanged+=(_,_)=>{QueueRegionRefresh();QueueDpiLayoutRefresh();};
         ContentRendered+=(_,_)=>SettleBackdropAfterFirstFrame();
         InitializeComponent();
+        _idleReclaim.Tick+=ReclaimIdleMemory;
         // 通知区图标常驻；无 Shell / 无权限时静默降级，窗口与收纳功能不受影响。
         try
         {
@@ -421,8 +423,10 @@ public partial class MainWindow : Window
         if(!_settingsLoaded){BuildSettings();_settingsLoaded=true;}
         ShowSettingsView();
     }
-    // 挂起时释放背景和两个图标页的控件，唤起时按当前分类和搜索条件恢复。
+    // 保留当前页控件，避免每次从托盘唤起都重新创建整页图标。
     private bool _resourcesSuspended;
+    private readonly DispatcherTimer _idleReclaim=new(DispatcherPriority.ApplicationIdle){Interval=TimeSpan.FromSeconds(10)};
+    internal bool IdleReclaimPending=>_idleReclaim.IsEnabled;
     private double _iconScrollOffset;
     internal bool ResourcesSuspended=>_resourcesSuspended;
     private void SuspendIdleResources()
@@ -431,15 +435,24 @@ public partial class MainWindow : Window
         if(_resourcesSuspended||KeepOpenForVerification)return;
         _resourcesSuspended=true;
         ReleaseBackdropVisuals();
-        ReleaseCatalogVisuals();
+        if(!_catalogVisible)ReleaseCatalogVisuals();
         _iconScrollOffset=IconsScroll.VerticalOffset;
-        Icons.ItemsSource=null;
+        if(_catalogVisible||_settingsVisible)Icons.ItemsSource=null;
         ShellIntegration.SetIconCacheBackground(true);
         _autoCollect?.SetBackgroundMode(true);
+        _idleReclaim.Start();
+    }
+    private void ReclaimIdleMemory(object? sender,EventArgs e)
+    {
+        _idleReclaim.Stop();
+        if(!_resourcesSuspended||_exitRequested)return;
+        // 仅在持续收起后归还已空闲的堆页，保留当前页和热图标供快速唤起。
+        GC.Collect(GC.MaxGeneration,GCCollectionMode.Aggressive,blocking:true,compacting:true);
     }
     private void ResumeIdleResources()
     {
         if(!_resourcesSuspended)return;
+        _idleReclaim.Stop();
         _resourcesSuspended=false;
         ShellIntegration.SetIconCacheBackground(false);
         _autoCollect?.SetBackgroundMode(false);
@@ -552,6 +565,7 @@ public partial class MainWindow : Window
     {
         if(_exitRequested)return;
         _exitRequested=true;_allowExit=true;
+        _idleReclaim.Stop();
         // 收起可能正在显示的托盘菜单并卸载全局鼠标钩子。
         try{_tray?.CloseMenu();}catch{}
         HotKeyService.Unregister();
@@ -617,27 +631,37 @@ public partial class MainWindow : Window
         if(_resourcesSuspended)return;
         var name=_activeCategory is null?"全部":Store.State.Categories.FirstOrDefault(c=>c.Id==_activeCategory)?.Name??"全部";
         var query=_iconFilter;
-        var visible=Store.State.Items
-            .Where(i=>_activeCategory is null||i.CategoryId==_activeCategory)
-            .Where(i=>query.Length==0||i.Name.Contains(query,StringComparison.OrdinalIgnoreCase))
-            .Select(item=>new IconEntry(item,item.Kind=="recycle-bin"?"":Store.ManagedPath(item),(Store.State.Categories.FirstOrDefault(c=>c.Id==item.CategoryId)?.Name??"未分类")+" · 快捷方式",_brokenIds.Contains(item.Id))).ToList();
-        Icons.ItemsSource=visible;
-        EmptyState.Visibility=visible.Count==0?Visibility.Visible:Visibility.Collapsed;
+        // 分类和搜索只折叠容器，UniformGrid 会跳过折叠项并自动补齐空位。
+        var entries=Icons.ItemsSource as List<IconEntry>;
+        if(entries is null||!Store.State.Items.SequenceEqual(entries.Select(e=>e.Item))||entries.Any(e=>e.Broken!=_brokenIds.Contains(e.Id)))
+        {
+            entries=Store.State.Items.Select(item=>new IconEntry(item,item.Kind=="recycle-bin"?"":Store.ManagedPath(item),(Store.State.Categories.FirstOrDefault(c=>c.Id==item.CategoryId)?.Name??"未分类")+" · 快捷方式",_brokenIds.Contains(item.Id))).ToList();
+        }
+        int count=0;
+        foreach(var entry in entries)
+        {
+            var match=(_activeCategory is null||entry.Item.CategoryId==_activeCategory)
+                &&(query.Length==0||entry.Name.Contains(query,StringComparison.OrdinalIgnoreCase));
+            entry.SetVisible(match);
+            if(match)count++;
+        }
+        if(!ReferenceEquals(Icons.ItemsSource,entries))Icons.ItemsSource=entries;
+        EmptyState.Visibility=count==0?Visibility.Visible:Visibility.Collapsed;
         EmptyText.Text=query.Length>0?"没有匹配的图标":_activeCategory is null?"把桌面图标，喂给番茄":"此分类还没有图标";
         CategoryTitle.Text=name=="全部"?"全部图标":name;
         // 开始菜单「已固定」分组：当前分类由页头大标题说明，这里保持统一的分组名。
         SectionTitle.Text="已固定";
-        CategoryBadge.Text=visible.Count+" 个";
-        InfoText.Text="已收纳 "+visible.Count+" 个图标。拖到左侧分类行可直接归类，松手后自动吸附回网格。";
-        if(!_catalogVisible&&!_settingsVisible)Summary.Text=visible.Count+" 个项目";
-        RemoveAllButton.IsEnabled=visible.Count>0;
+        CategoryBadge.Text=count+" 个";
+        InfoText.Text="已收纳 "+count+" 个图标。拖到左侧分类行可直接归类，松手后自动吸附回网格。";
+        if(!_catalogVisible&&!_settingsVisible)Summary.Text=count+" 个项目";
+        RemoveAllButton.IsEnabled=count>0;
     }
     // 「全部移除」：一个按钮把当前显示的图标（当前分类 + 搜索结果）全部移回桌面。
     // 自检可用 confirm:false 走同一条数据路径，不弹确认框。
     private void OnRemoveAll(object sender,RoutedEventArgs e)=>RemoveVisible(true);
     internal int RemoveVisible(bool confirm)
     {
-        var ids=(Icons.ItemsSource as IEnumerable<IconEntry>)?.Select(x=>x.Item.Id).ToList()??[];
+        var ids=VisibleIcons.Select(x=>x.Id).ToList();
         if(ids.Count==0)return 0;
         if(confirm&&UiDialogs.Show(this,"将当前显示的 "+ids.Count+" 个图标全部移回桌面？\n原桌面入口会恢复，可按 Ctrl+Z 撤销。","全部移除",MessageBoxButton.OKCancel)!=MessageBoxResult.OK)return 0;
         _interactions++;
@@ -685,7 +709,7 @@ public partial class MainWindow : Window
     {
         if(e.Key!=Key.Enter)return;
         e.Handled=true;
-        if(Icons.Items.Cast<IconEntry>().FirstOrDefault() is not IconEntry first){SetStatus("没有匹配的图标");return;}
+        if(VisibleIcons.FirstOrDefault() is not IconEntry first){SetStatus("没有匹配的图标");return;}
         LaunchEntry(first);
     }
     private void LaunchEntry(IconEntry entry)
@@ -770,7 +794,7 @@ public partial class MainWindow : Window
         var button=new Button { Content=name,Tag=id,ToolTip=id is null?"显示所有图标":name+" · 拖动可调整顺序，右键可管理",Style=(Style)Application.Current.FindResource("SidebarRow") };
         AutomationProperties.SetAutomationId(button,"Category-"+(id??"all"));
         // 拖动结束后短时间内不触发 Click，避免排完序顺手把视图切走。
-        button.Click+=(_,_)=>{if(DateTime.UtcNow-_categoryDragEnd<TimeSpan.FromMilliseconds(300))return;ShowIconsView();SelectCategory(id);};
+        button.Click+=(_,_)=>{if(DateTime.UtcNow-_categoryDragEnd<TimeSpan.FromMilliseconds(300))return;SelectCategory(id);};
         button.MouseRightButtonUp+=(_,e)=>{e.Handled=true;if(id is not null) CategoryMenu(button,id);};
         // 「全部」与「未分类」不参与拖动；其余分类行按住移动超过 5px 即发起排序拖放。
         if(id is not null&&id!="uncategorized")
@@ -821,11 +845,11 @@ public partial class MainWindow : Window
             var current=buttons.IndexOf(button);
             var back=e.Key is Key.Up or Key.Left;
             var next=e.Key==Key.Home?0:e.Key==Key.End?buttons.Count-1:(current+(back?-1:1)+buttons.Count)%buttons.Count;
-            ShowIconsView();SelectCategory(buttons[next].Tag as string);buttons[next].Focus();e.Handled=true;
+            SelectCategory(buttons[next].Tag as string);buttons[next].Focus();e.Handled=true;
         };
         Tabs.Children.Add(button);
     }
-    public void SelectCategory(string? id) { _activeCategory=id;Render(); }
+    public void SelectCategory(string? id) { _activeCategory=id;ShowIconsView(); }
     // 把拖动的分类插到目标行之前；顺序写入 state.json，撤销一次性恢复原顺序。
     internal void HandleCategoryDrop(string? dragId,string? targetId)
     {
@@ -1244,7 +1268,9 @@ public partial class MainWindow : Window
         // 越过面板边界且目标不是桌面：交给 OLE，浏览器 / 微信等外部程序才能收到文件。
         // 桌面分支继续走 OnIconUp 的「移回桌面」，不改动原有语义。
         if(outside&&!ShellIntegration.IsDesktopUnderCursor()){StartExternalDrag();e.Handled=true;return;}
-        _dragButton.RenderTransform=new TranslateTransform(delta.X,delta.Y);
+        if(_dragButton.RenderTransform is not TranslateTransform move||move.IsFrozen)
+            _dragButton.RenderTransform=move=new TranslateTransform();
+        move.X=delta.X;move.Y=delta.Y;
         e.Handled=true;
     }
     // 把内部鼠标手势切换成真正的 OLE 拖放。DoDragDrop 会接管鼠标消息泵，
@@ -1342,8 +1368,8 @@ public partial class MainWindow : Window
         {
             var accepted=CanImport(e.Data);
             e.Effects=accepted?(e.Data.GetDataPresent(ItemFormat)?DragDropEffects.Move:DragDropEffects.Copy):DragDropEffects.None;
-            // 不再绘制蓝色高亮边框，只用状态栏文字给出收纳预览，避免拖放层残留或遮挡图标。
-            if(accepted)SetStatus(ImportPreview(e.Data));
+            // 状态栏隐藏时不解析快捷方式目标，避免随每次 DragOver 调用 Shell COM。
+            if(accepted&&StatusBar.IsVisible)SetStatus(ImportPreview(e.Data));
             e.Handled=true;
         }
         catch{e.Effects=DragDropEffects.None;e.Handled=true;}
@@ -1400,7 +1426,11 @@ public partial class MainWindow : Window
         if(e.Key is Key.Left or Key.Right or Key.Up or Key.Down)
         {
             // 上下键按当前实际列数跨行；侧边栏压缩内容区后列数会随窗口宽度变化。
-            var buttons=FindVisualChildren<Button>(Icons).ToList();var index=buttons.IndexOf(button);var offset=e.Key==Key.Left?-1:e.Key==Key.Right?1:e.Key==Key.Up?-IconColumns:IconColumns;var next=Math.Clamp(index+offset,0,buttons.Count-1);buttons[next].Focus();e.Handled=true;
+            var buttons=FindVisualChildren<Button>(Icons).Where(b=>b.IsVisible).ToList();
+            var index=buttons.IndexOf(button);
+            if(index<0)return;
+            var offset=e.Key==Key.Left?-1:e.Key==Key.Right?1:e.Key==Key.Up?-IconColumns:IconColumns;
+            buttons[Math.Clamp(index+offset,0,buttons.Count-1)].Focus();e.Handled=true;
         }
     }
     private static IEnumerable<T> FindVisualChildren<T>(DependencyObject source) where T:DependencyObject
@@ -1408,12 +1438,24 @@ public partial class MainWindow : Window
         for(var i=0;i<VisualTreeHelper.GetChildrenCount(source);i++){var child=VisualTreeHelper.GetChild(source,i);if(child is T value)yield return value;foreach(var descendant in FindVisualChildren<T>(child))yield return descendant;}
     }
     // 失效入口在网格里整体标灰，悬停提示给出原因；分类信息仍保留在提示中。
-    public sealed record IconEntry(NookItem Item,string Path,string Category,bool Broken)
+    public sealed class IconEntry(NookItem item,string path,string category,bool broken):INotifyPropertyChanged
     {
+        public NookItem Item {get;}=item;
+        public string Path {get;}=path;
+        public bool Broken {get;}=broken;
+        public event PropertyChangedEventHandler? PropertyChanged;
+        public Visibility Display {get;private set;}
+        internal void SetVisible(bool visible)
+        {
+            var next=visible?Visibility.Visible:Visibility.Collapsed;
+            if(Display==next)return;
+            Display=next;
+            PropertyChanged?.Invoke(this,new PropertyChangedEventArgs(nameof(Display)));
+        }
         public string Id=>Item.Id;
         public string Name=>Item.Name;
         public bool Recycle=>Item.Kind=="recycle-bin";
         public double IconOpacity=>Broken?.42:1;
-        public string Hint=>Broken?"目标已失效 · 可在设置里检查并清理":Category;
+        public string Hint=>Broken?"目标已失效 · 可在设置里检查并清理":category;
     }
 }

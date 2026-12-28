@@ -60,10 +60,11 @@ internal static class ExplorerNavService
             var folder=FolderPath(dataDirectory);
             Directory.CreateDirectory(folder);
             var icon=IconPath(dataDirectory);
+            bool changed=false;
             if(!File.Exists(icon)||new FileInfo(icon).Length<6)
             {
                 var bytes=LoadEmbeddedIcon();
-                if(bytes is {Length:>6})try{File.WriteAllBytes(icon,bytes);}catch{}
+                if(bytes is {Length:>6})try{File.WriteAllBytes(icon,bytes);changed=true;}catch{}
             }
             var resource=IconResourceOf(dataDirectory);
             if(resource.Length==0)return false;
@@ -74,22 +75,25 @@ internal static class ExplorerNavService
             var ini=DesktopIniPath(dataDirectory);
             try
             {
-                bool changed=!File.Exists(ini)||!string.Equals(File.ReadAllText(ini,encoding),content,StringComparison.Ordinal);
-                if(changed)
+                if(!File.Exists(ini)||!string.Equals(File.ReadAllText(ini,encoding),content,StringComparison.Ordinal))
                 {
                     if(File.Exists(ini))File.SetAttributes(ini,FileAttributes.Normal);
                     File.WriteAllText(ini,content,encoding);
                     File.SetAttributes(ini,FileAttributes.Hidden|FileAttributes.System);
+                    changed=true;
                 }
                 else
                 {
                     var attrs=File.GetAttributes(ini);
                     if((attrs&(FileAttributes.Hidden|FileAttributes.System))!=(FileAttributes.Hidden|FileAttributes.System))
+                    {
                         File.SetAttributes(ini,attrs|FileAttributes.Hidden|FileAttributes.System);
+                        changed=true;
+                    }
                 }
                 var dirAttrs=File.GetAttributes(folder);
-                if((dirAttrs&FileAttributes.System)==0)File.SetAttributes(folder,dirAttrs|FileAttributes.System);
-                NotifyFolder(folder);
+                if((dirAttrs&FileAttributes.System)==0){File.SetAttributes(folder,dirAttrs|FileAttributes.System);changed=true;}
+                if(changed)NotifyFolder(folder);
                 return true;
             }
             catch{return false;}
@@ -126,17 +130,16 @@ internal static class ExplorerNavService
         return null;
     }
 
-    // 图标缓存不会自动感知 desktop.ini 变化：先通知目录已更新，再刷新全局关联。
+    // 只让 Shell 更新此目录的图标，不使桌面和任务栏的图标缓存一起失效。
     private static void NotifyFolder(string folder)
     {
         try
         {
             var ptr=Marshal.StringToHGlobalUni(folder);
-            try{SHChangeNotify(0x00001000,0x0005,ptr,IntPtr.Zero);} // SHCNE_UPDATEDIR | SHCNF_PATHW
+            try{SHChangeNotify(0x00002000,0x0005,ptr,IntPtr.Zero);} // SHCNE_UPDATEITEM | SHCNF_PATHW
             finally{Marshal.FreeHGlobal(ptr);}
         }
         catch{}
-        try{SHChangeNotify(0x08000000,0,IntPtr.Zero,IntPtr.Zero);}catch{}
     }
 
     // 卸载只清理 Windows 导航入口，保留数据目录及其中的文件。
