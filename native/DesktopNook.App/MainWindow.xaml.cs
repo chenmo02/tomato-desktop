@@ -414,7 +414,7 @@ public partial class MainWindow : Window
         _tray?.SetBackgroundState(true);
         SuspendIdleResources();
         SetStatus("已在托盘后台运行，点击托盘图标或按 "+HotKeyService.Display+" 可重新打开");
-        _tray?.NotifyBackgroundTip();
+        _ = _tray?.NotifyBackgroundTipAsync();
     }
     // 托盘右键「打开设置」：先唤起面板，再保证设置分组已构建。
     internal void OpenSettingsFromTray()

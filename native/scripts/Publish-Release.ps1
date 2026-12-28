@@ -14,7 +14,7 @@ $setupInfo=[Diagnostics.FileVersionInfo]::GetVersionInfo($Installer)
 $version=([version]$exeInfo.FileVersion).ToString(3)
 if($exeInfo.ProductName -ne '番茄桌面' -or $setupInfo.ProductName -ne '番茄桌面' -or ([version]$setupInfo.FileVersion).ToString(3) -ne $version){throw '程序与安装包版本或产品标识不一致。'}
 $tag='v'+$version
-$stage=Join-Path $PSScriptRoot ('..\artifacts\github-release\'+$tag)
+$stage=Join-Path $PSScriptRoot '..\DesktopNook.App\obj\github-release'
 New-Item -ItemType Directory -Path $stage -Force | Out-Null
 $setup=Join-Path $stage 'TomatoDesktop-Setup.exe'
 Copy-Item -LiteralPath $Installer -Destination $setup -Force

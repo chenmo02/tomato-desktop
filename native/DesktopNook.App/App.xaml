@@ -318,6 +318,22 @@
       </Grid></ControlTemplate></Setter.Value></Setter>
     </Style>
 
+    <Popup x:Key="TrayBackgroundTip" x:Shared="False" Placement="Absolute" AllowsTransparency="True">
+      <Border Background="{DynamicResource GlassMenu}" BorderBrush="{DynamicResource WinStroke}"
+              BorderThickness="1" CornerRadius="10" Padding="16,12" Margin="10">
+        <Border.Effect><DropShadowEffect Opacity="0.18" BlurRadius="10" ShadowDepth="2"/></Border.Effect>
+        <StackPanel Orientation="Horizontal" TextElement.FontFamily="Segoe UI, Microsoft YaHei UI">
+          <Image Width="28" Height="28" Margin="0,0,12,0">
+            <Image.Source><BitmapImage UriSource="Assets/AppIcon.png" DecodePixelWidth="56"/></Image.Source>
+          </Image>
+          <StackPanel>
+            <TextBlock Text="番茄桌面已在后台运行" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource WinText}"/>
+            <TextBlock Text="点击托盘图标可重新打开，右键可打开菜单或退出。" FontSize="13" Margin="0,4,0,0" Foreground="{DynamicResource WinTextSecondary}"/>
+          </StackPanel>
+        </StackPanel>
+      </Border>
+    </Popup>
+
     <Style TargetType="ContextMenu">
       <Setter Property="Background" Value="{DynamicResource GlassMenu}"/><Setter Property="Foreground" Value="{DynamicResource WinText}"/>
       <Setter Property="FontFamily" Value="Segoe UI Variable Text, Segoe UI, Microsoft YaHei UI, Microsoft YaHei"/>

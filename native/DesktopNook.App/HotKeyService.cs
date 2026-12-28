@@ -4,18 +4,16 @@ using System.Windows.Interop;
 
 namespace DesktopNook.App;
 
-// 全局热键：Ctrl + Alt + T 唤起/收起面板。只注册一个系统级组合键，
+// 全局热键：Alt + 空格唤起/收起面板。只注册一个系统级组合键，
 // 不与 Win 键组合，避免与系统保留快捷键冲突；被其它程序占用时返回 false 由界面提示。
 internal static class HotKeyService
 {
     private const int HotKeyId = 0x4E4F4F;
     private const uint WmHotKey = 0x0312;
-    private const uint ModAlt = 0x0001, ModControl = 0x0002;
-    private const uint VkT = 0x54;
     // 自检用：断言实际注册到系统的组合键与界面提示一致。
-    internal const uint Modifiers = ModControl | ModAlt;
-    internal const uint VirtualKey = VkT;
-    public const string Display = "Ctrl + Alt + T";
+    internal const uint Modifiers = 0x0001; // MOD_ALT
+    internal const uint VirtualKey = 0x20; // VK_SPACE
+    public const string Display = "Alt + 空格";
 
     [DllImport("user32.dll", SetLastError = true)] private static extern bool RegisterHotKey(IntPtr hwnd, int id, uint modifiers, uint key);
     [DllImport("user32.dll", SetLastError = true)] private static extern bool UnregisterHotKey(IntPtr hwnd, int id);

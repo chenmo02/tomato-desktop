@@ -705,10 +705,10 @@ internal static class NativeVerification
             checks.Add("Undo stack rolls back the latest operation and keeps a local 30-day log");
 
             // 全局热键配置与自动收纳（新文件把写入时间回拨，模拟稳定落盘）。
-            // 全局热键：界面提示与真正注册到系统的组合键必须一致（MOD_CONTROL|MOD_ALT + VK_T）。
-            if(HotKeyService.Display!="Ctrl + Alt + T"||HotKeyService.Modifiers!=0x0003||HotKeyService.VirtualKey!=0x54)
-                throw new Exception("全局热键不是 Ctrl + Alt + T。");
-            checks.Add("Global hotkey registers Ctrl + Alt + T and shows the same label in settings and tray");
+            // 全局热键：界面提示与注册组合键必须一致（MOD_ALT + VK_SPACE）。
+            if(HotKeyService.Display!="Alt + 空格"||HotKeyService.Modifiers!=0x0001||HotKeyService.VirtualKey!=0x20)
+                throw new Exception("全局热键不是 Alt + 空格。");
+            checks.Add("Global hotkey uses Alt + Space and the matching display label");
             var autoRoot=Path.Combine(root,"auto-test");
             var autoDesktop=Path.Combine(autoRoot,"Desktop");Directory.CreateDirectory(autoDesktop);
             for(var i=0;i<2;i++)
@@ -777,38 +777,56 @@ internal static class NativeVerification
             if(TrayService.HookInstalled)throw new Exception("菜单关闭后全局鼠标钩子未卸载。");
             checks.Add("Low-level mouse hook is installed only while the tray menu is open");
             // 主题跟随：切到深色后重建菜单，卡片底色必须随动态资源一起变化。
-            ThemeService.Apply(window.Settings with{Theme="dark"});
-            var darkMenu=window.Tray.OpenMenu();
-            if(darkMenu?.Background is not SolidColorBrush darkBrush||darkBrush.Color==lightBrush.Color)
-                throw new Exception("托盘菜单未跟随深色主题。");
-            await window.Dispatcher.InvokeAsync(()=>{},DispatcherPriority.ContextIdle);
-            if(System.Windows.PresentationSource.FromVisual(darkMenu)?.RootVisual is FrameworkElement darkRoot)
+            foreach(var (skin,theme,suffix) in new[]{("native","dark","dark"),("glass","light","glass"),("glass","dark","glass-dark")})
             {
-                darkRoot.UpdateLayout();SaveTrayPreview(root,"tray-menu-dark-preview.png",darkRoot,true);
+                ThemeService.Apply(window.Settings with{Skin=skin,Theme=theme});
+                var menu=window.Tray.OpenMenu();
+                if(menu?.Background is not SolidColorBrush fill||fill.Color.A!=255)
+                    throw new Exception($"托盘菜单底色透出壁纸：{suffix}");
+                if(theme=="dark"&&fill.Color==lightBrush.Color)throw new Exception("托盘菜单未跟随深色主题。");
+                await window.Dispatcher.InvokeAsync(()=>{},DispatcherPriority.ContextIdle);
+                if(PresentationSource.FromVisual(menu)?.RootVisual is not FrameworkElement themedRoot)
+                    throw new Exception($"托盘菜单未生成可视树：{suffix}");
+                themedRoot.UpdateLayout();SaveTrayPreview(root,$"tray-menu-{suffix}-preview.png",themedRoot,theme=="dark");
+                window.Tray.CloseMenu();
             }
-            window.Tray.CloseMenu();
             ThemeService.Apply(window.Settings);
-            checks.Add("Tray menu follows light and dark theme palettes without rebuilding the window");
+            checks.Add("Tray menu follows both themes and keeps wallpaper behind an opaque surface in both skins");
             if(App.Options.CloseEndsProcess)throw new Exception("关闭时结束进程应默认关闭，× 应收进托盘。");
             var trayClose=FindNamedButton(window,"关闭番茄");
             trayClose.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
             if(window.IsVisible)throw new Exception("点 × 后窗口未隐藏到托盘。");
             if(window.Tray?.IsBackground!=true||!window.Tray.Text.Contains("后台运行"))throw new Exception("托盘未切换到后台驻留状态。");
             checks.Add("Close button hides the window into the tray instead of terminating the process");
+            var tip=window.Tray.BackgroundTip;
+            if(tip?.IsOpen!=true)throw new Exception("首次收进托盘时未显示后台提示。");
+            await Task.Delay(1800);
+            if(!tip.IsOpen||!tip.Child.IsVisible)throw new Exception("后台提示过早关闭。");
+            await Task.Delay(500);
+            if(tip.IsOpen)throw new Exception("后台提示未在 2 秒后自动关闭。");
+            checks.Add("Background tip stays visible for about two seconds and closes automatically");
             // 真实使用场景：窗口是隐藏的，Popup 宿主不能因此失效。
-            var hiddenMenu=window.Tray!.OpenMenu();
+            var hiddenMenu=window.Tray!.OpenMenu() as TrayMenu;
             await window.Dispatcher.InvokeAsync(()=>{},DispatcherPriority.ContextIdle);
-            if(hiddenMenu?.IsOpen!=true||System.Windows.PresentationSource.FromVisual(hiddenMenu)?.RootVisual is null)
+            if(hiddenMenu?.IsOpen!=true||PresentationSource.FromVisual(hiddenMenu)?.RootVisual is not FrameworkElement hiddenRoot)
                 throw new Exception("窗口隐藏到托盘后右键菜单无法显示。");
+            if(hiddenMenu.StatusLabel.Text!="后台运行中"||hiddenMenu.OpenItem.InputGestureText!=HotKeyService.Display)
+                throw new Exception("托盘菜单的后台状态或快捷键不正确。");
+            SaveTrayPreview(root,"tray-menu-background-preview.png",hiddenRoot,ThemeService.IsDark);
+            hiddenMenu.OpenItem.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
             window.Tray.CloseMenu();
             checks.Add("Tray menu still opens while the main window is hidden in the background");
-            // 托盘左键 / 热键 / 单实例激活最终都走 ShowPanel；这里直接模拟唤起。
-            window.ShowPanel();
             if(!window.IsVisible||window.Tray?.IsBackground==true)throw new Exception("托盘唤起未恢复窗口。");
             checks.Add("Tray restore brings the panel back and clears the background state");
             // 「隐藏到托盘」按钮与 × 共用同一条路径。
             window.HideToTray();if(window.IsVisible)throw new Exception("设置页「后台运行」未隐藏窗口。");
-            window.ShowPanel();checks.Add("Settings hide-to-tray button shares the same background path");
+            if(window.Tray!.BackgroundTip?.IsOpen==true)throw new Exception("再次收进托盘时重复显示后台提示。");
+            var settingsMenu=window.Tray.OpenMenu() as TrayMenu;
+            settingsMenu?.SettingsItem.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            window.Tray.CloseMenu();
+            if(!window.IsVisible||!window.SettingsSurface.IsVisible)throw new Exception("托盘菜单未打开设置页。");
+            window.ShowIconsView();
+            checks.Add("Tray settings action restores the hidden window directly to settings");
             // Esc 关闭页面：与 × 共用 OnClosing 路径，默认隐藏到托盘。自检默认会阻止
             // 键盘收起窗口，这里临时放行，验证完立刻唤起面板，不影响后续退出链路断言。
             var escSource=PresentationSource.FromVisual(window);
@@ -876,7 +894,7 @@ internal static class NativeVerification
             context.DrawRectangle(new SolidColorBrush(dark?Color.FromRgb(0x20,0x20,0x20):Colors.White),null,new Rect(0,0,w,h));
             context.DrawRectangle(new VisualBrush(menuRoot){Stretch=Stretch.None,AlignmentX=AlignmentX.Left,AlignmentY=AlignmentY.Top},null,new Rect(0,0,w,h));
         }
-        var bitmap=new RenderTargetBitmap(w,h,96,96,PixelFormats.Pbgra32);bitmap.Render(visual);
+        var bitmap=new RenderTargetBitmap(w*2,h*2,192,192,PixelFormats.Pbgra32);bitmap.Render(visual);
         var png=new PngBitmapEncoder();png.Frames.Add(BitmapFrame.Create(bitmap));
         using var file=File.Create(Path.Combine(root,name));png.Save(file);
     }

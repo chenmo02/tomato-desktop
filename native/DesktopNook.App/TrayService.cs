@@ -1,5 +1,7 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using System.Windows;
+using System.Windows.Controls.Primitives;
 using Forms = System.Windows.Forms;
 using Drawing = System.Drawing;
 using Wpf = System.Windows.Controls;
@@ -43,6 +45,7 @@ internal sealed class TrayService : IDisposable
     internal bool UsesAppIcon => _appIcon is not null;
     internal string Text => _disposed ? "" : _icon.Text ?? "";
     internal bool IsBackground { get; private set; }
+    internal Popup? BackgroundTip { get; private set; }
     internal IReadOnlyList<string> MenuLabels => TrayMenu.Labels;
     // 自检用：确认系统默认的 WinForms 菜单已彻底移除，当前菜单由 WPF 承载。
     internal bool UsesNativeStrip => _icon.ContextMenuStrip is not null;
@@ -197,22 +200,33 @@ internal sealed class TrayService : IDisposable
     {
         if (_disposed) return;
         IsBackground = background;
+        if (!background && BackgroundTip is { } tip) tip.IsOpen = false;
         _icon.Text = background ? AppTitle + " · 后台运行（点击显示）" : AppTitle + " · 点击显示";
     }
 
-    // 首次收进托盘时提示一次，避免用户以为程序「关掉了就找不回来」。沙盒自检不弹系统气泡。
-    internal void NotifyBackgroundTip()
+    // 系统气泡的时长由 Windows 决定。首次收进托盘时用不抢焦点的 Popup 自行计时。
+    internal async Task NotifyBackgroundTipAsync()
     {
-        if (_disposed || _tipShown || App.IsSandbox) return;
+        if (_disposed || _tipShown) return;
         _tipShown = true;
-        try { _icon.ShowBalloonTip(3000, AppTitle, "已在后台运行，点击托盘图标可重新打开；右键图标可打开菜单或退出。", Forms.ToolTipIcon.Info); }
-        catch { /* 系统关闭通知气泡时静默降级，托盘图标与菜单不受影响 */ }
+        var tip = (Popup)_window.FindResource("TrayBackgroundTip");
+        var work = SystemParameters.WorkArea;
+        tip.Child.Measure(work.Size);
+        tip.HorizontalOffset = work.Right - tip.Child.DesiredSize.Width;
+        tip.VerticalOffset = work.Bottom - tip.Child.DesiredSize.Height;
+        tip.MouseLeftButtonDown += (_, _) => tip.IsOpen = false;
+        BackgroundTip = tip;
+        tip.IsOpen = true;
+        await Task.Delay(TimeSpan.FromSeconds(2));
+        tip.IsOpen = false;
+        BackgroundTip = null;
     }
 
     public void Dispose()
     {
         if (_disposed) return;
         _disposed = true;
+        if (BackgroundTip is { } tip) tip.IsOpen = false;
         try
         {
             _icon.MouseClick -= OnMouseClick;
